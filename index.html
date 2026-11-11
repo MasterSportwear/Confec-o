@@ -79,6 +79,8 @@
   .cp-label{font-size:10px;color:var(--muted);text-transform:uppercase;font-weight:600;letter-spacing:.5px}
   .cp-val{font-family:var(--mono);font-size:15px;font-weight:500}
   .cp-val.total{color:var(--accent2);font-size:18px}
+  .imp-in{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:5px 8px;color:var(--text);font-family:var(--mono);font-size:12px;outline:none}
+  .imp-in:focus{border-color:var(--accent)}
   .btn{padding:10px 20px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;border:none;transition:all .15s;font-family:var(--sans)}
   .btn-primary{background:var(--accent);color:#fff}
   .btn-primary:hover{background:#d4471a}
@@ -236,6 +238,35 @@
         <div class="kpi-card green"><div class="kpi-label">Costura</div><div class="kpi-value" id="kpi-setor-Costura">0</div><div class="kpi-sub">peças produzidas</div></div>
         <div class="kpi-card" style="border-top:3px solid var(--cyan)"><div class="kpi-label">Bainha</div><div class="kpi-value" id="kpi-setor-Bainha">0</div><div class="kpi-sub">peças produzidas</div></div>
         <div class="kpi-card gray"><div class="kpi-label">Arremate</div><div class="kpi-value" id="kpi-setor-Arremate">0</div><div class="kpi-sub">peças produzidas</div></div>
+      </div>
+      <div class="form-panel">
+        <h3>Importar PDF da Prensa <span class="tag">IMPORTAÇÃO</span></h3>
+        <div class="form-grid form-grid-5">
+          <div class="field"><label>Arquivo PDF da Prensa</label><input type="file" id="imp-arquivo" accept="application/pdf,.pdf" onchange="lerPdfPrensa(this)"></div>
+          <div class="field"><label>Data da Produção</label><input type="date" id="imp-data" onchange="impDataMudou()"></div>
+          <div class="field"><label>Colaborador padrão</label><select id="imp-colab"></select></div>
+          <div class="field"><label>Tipo de Peça</label><select id="imp-tipo-peca" onchange="onPecaChange('imp')"></select></div>
+          <div class="field"><label>Linha</label><select id="imp-linha"></select></div>
+        </div>
+        <div class="form-grid form-grid-5">
+          <div class="field"><label>Papel Sublimático</label><select id="imp-papel"><option value="1.60">64g — R$1,60/m</option><option value="2.00">74g — R$2,00/m</option></select></div>
+          <div class="field"><label>Matéria-prima automática</label><label style="text-transform:none;font-weight:500;display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="imp-mp" checked style="width:auto"> gerar custo de MP</label></div>
+        </div>
+        <div id="imp-msg" style="display:none;font-size:12px;margin-bottom:12px"></div>
+        <div id="imp-preview" style="display:none">
+          <div class="table-scroll" style="margin-bottom:12px"><table>
+            <thead><tr><th></th><th>Colaborador</th><th>Semana da OS</th><th>OS</th><th>Peças</th><th>Bobina</th><th>Início</th><th>Término</th><th>Duração</th><th>Turno</th><th>Avisos</th></tr></thead>
+            <tbody id="imp-tbody"></tbody>
+          </table></div>
+          <div id="imp-resumo" style="font-size:12px;margin-bottom:14px;color:var(--label)"></div>
+          <div class="form-actions">
+            <button class="btn btn-ghost btn-sm" onclick="impSelTodos(true)">Marcar todas</button>
+            <button class="btn btn-ghost btn-sm" onclick="impSelTodos(false)">Desmarcar todas</button>
+            <button class="btn btn-ghost" onclick="impCancelar()">Cancelar</button>
+            <button class="btn btn-primary" id="imp-btn" onclick="importarPrensa()">Importar lançamentos</button>
+          </div>
+        </div>
+        <div class="info-box" style="margin:16px 0 0">💡 O leitor lê a coluna <strong>Colaborador</strong> do PDF (se o nome bater com o cadastro); quando a coluna estiver vazia ou o nome não for reconhecido, vale o <strong>colaborador padrão</strong> escolhido acima — e você pode trocar linha a linha na prévia. <strong>Tipo de peça e linha</strong> não vêm no PDF: o que você escolher acima vale para todas as linhas importadas. O <strong>turno</strong> é definido pelo horário de início (até 11:59 = T1, até 17:59 = T2, depois = T3). Linhas <strong>REPOSIÇÕES</strong> são importadas como produção da Prensa com a OS "REPOSIÇÃO". Linhas já lançadas (mesma data, OS, peças, início e bobina) vêm desmarcadas para não duplicar.</div>
       </div>
       <div class="form-panel">
         <h3>Registrar Produção <span class="tag">LANÇAMENTO</span></h3>
@@ -1144,11 +1175,12 @@ function popularSelects() {
   const colabOpts = '<option value="">— selecione —</option>' + CONFIG.colaboradores.map(c=>`<option>${esc(c.nome)}</option>`).join('');
   document.getElementById('prod-colab').innerHTML = colabOpts;
   document.getElementById('desp-colab').innerHTML = colabOpts;
+  document.getElementById('imp-colab').innerHTML = colabOpts;
   document.getElementById('filter-colab').innerHTML = '<option value="">Todos os profissionais</option>' + CONFIG.colaboradores.map(c=>`<option>${esc(c.nome)}</option>`).join('');
   // Peças
   const pecaOpts = CONFIG.pecas.map(p=>`<option>${esc(p.nome)}</option>`).join('');
-  ['prod-tipo-peca','mp-tipo-peca','desp-tipo-peca'].forEach(id => document.getElementById(id).innerHTML = pecaOpts);
-  onPecaChange('prod'); onPecaChange('mp'); onPecaChange('desp');
+  ['prod-tipo-peca','mp-tipo-peca','desp-tipo-peca','imp-tipo-peca'].forEach(id => document.getElementById(id).innerHTML = pecaOpts);
+  onPecaChange('prod'); onPecaChange('mp'); onPecaChange('desp'); onPecaChange('imp');
 }
 
 function onPecaChange(prefix) {
@@ -1304,6 +1336,273 @@ async function registrarProducao() {
   renderAll();
   limparProd();
   showToast(setor === 'Impressão' || setor === 'Prensa' ? 'Produção + MP automático salvos!' : 'Produção salva!');
+}
+
+// ============================================================
+// IMPORTADOR DE PDF — PRENSA (CALANDRA)
+// ============================================================
+// itens: [{s, x, y}] de UMA página. Retorna {rows, avisos}
+function parsePrensaItens(itens) {
+  const avisos = [];
+  const its = itens.filter(i => i.s && i.s.trim()).map(i => ({ s:i.s.trim(), x:i.x, y:i.y }));
+  // agrupa por linha (mesma altura)
+  const linhas = [];
+  its.slice().sort((a,b)=>b.y-a.y).forEach(it => {
+    const l = linhas.find(l => Math.abs(l.y - it.y) < 3);
+    if (l) l.it.push(it); else linhas.push({ y:it.y, it:[it] });
+  });
+  linhas.forEach(l => l.it.sort((a,b)=>a.x-b.x));
+  // posição das colunas Início/Término (cabeçalho) para desempate de horário solitário
+  const cab = its.filter(i=>/^(IN[ÍI]CIO|T[ÉE]RMINO)$/i.test(i.s));
+  const xIni = (cab.find(i=>/^IN/i.test(i.s))||{}).x;
+  const xFim = (cab.find(i=>/^T/i.test(i.s))||{}).x;
+  const rows = [];
+  linhas.forEach(l => {
+    const d = l.it[0];
+    if (!d || !/^\d{2}\/\d{2}\/\d{4}$/.test(d.s)) return;
+    const resto = l.it.slice(1);
+    const isTime = s => /^\d{1,2}\s*:+\s*\d{2}$/.test(s);
+    const tempos = resto.filter(i=>isTime(i.s));
+    const outros = resto.filter(i=>!isTime(i.s));
+    const norm = s => { const m = s.match(/^(\d{1,2})\s*:+\s*(\d{2})$/); return m[1].padStart(2,'0')+':'+m[2]; };
+    let ini = '', fim = '', aviso = [];
+    if (tempos.length >= 2) { ini = norm(tempos[0].s); fim = norm(tempos[1].s); }
+    else if (tempos.length === 1) {
+      const t = tempos[0];
+      const paraFim = (xIni!=null && xFim!=null) ? Math.abs(t.x-xFim) < Math.abs(t.x-xIni) : false;
+      if (paraFim) fim = norm(t.s); else ini = norm(t.s);
+      aviso.push('só um horário informado');
+    }
+    if (tempos.some(t => /:{2,}|\s/.test(t.s))) aviso.push('horário corrigido');
+    const reposTok = outros.find(i => /^repos/i.test(i.s));
+    const repos = !!reposTok;
+    const nomeToks = outros.filter(i => i !== reposTok && /^[A-Za-zÀ-ÿ]/.test(i.s));
+    const nums = outros.filter(i => i !== reposTok && !nomeToks.includes(i));
+    const colaborador = nomeToks.map(i => i.s).join(' ');
+    const osTxt = repos ? 'REPOSIÇÃO' : ((nums[0]||{}).s || '');
+    const n = repos ? 0 : 1;
+    const pecas = parseInt((nums[n]||{}).s, 10);
+    const bobina = (nums[n+1]||{}).s || '';
+    if (!osTxt) aviso.push('sem OS');
+    if (isNaN(pecas)) aviso.push('peças ilegíveis');
+    if (!repos && osTxt && !/^\d+$/.test(osTxt)) aviso.push('OS estranha');
+    if (!bobina) aviso.push('sem bobina');
+    if (!ini || !fim) { if (!aviso.includes('só um horário informado')) aviso.push('sem horário'); }
+    const [dd,mm,aa] = d.s.split('/');
+    rows.push({
+      semana: `${aa}-${mm}-${dd}`,
+      os: osTxt, colaborador,
+      reposicao: repos,
+      qtd: isNaN(pecas) ? 0 : pecas,
+      bobina, ini, fim, aviso
+    });
+  });
+  return { rows, avisos };
+}
+
+// ============================================================
+// IMPORTADOR DE PDF — PRENSA: interface e gravação
+// ============================================================
+const IMP = { rows: [], arquivo: '' };
+const PDFJS_URL    = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+function carregarPdfJs() {
+  return new Promise((resolve, reject) => {
+    if (window.pdfjsLib) return resolve(window.pdfjsLib);
+    const s = document.createElement('script');
+    s.src = PDFJS_URL;
+    s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER; resolve(window.pdfjsLib); };
+    s.onerror = () => reject(new Error('Não foi possível carregar o leitor de PDF (verifique a internet).'));
+    document.head.appendChild(s);
+  });
+}
+
+function turnoPorHora(hhmm) {
+  if (!hhmm) return null;
+  const h = parseInt(hhmm.split(':')[0], 10);
+  return h < 12 ? 'T1' : h < 18 ? 'T2' : 'T3';
+}
+function impMsg(txt, erro) {
+  const el = document.getElementById('imp-msg');
+  el.style.display = txt ? '' : 'none';
+  el.style.color = erro ? 'var(--red)' : 'var(--label)';
+  el.textContent = txt || '';
+}
+
+async function lerPdfPrensa(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  impMsg('Lendo o PDF…');
+  document.getElementById('imp-preview').style.display = 'none';
+  try {
+    const lib = await carregarPdfJs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    let rows = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      rows = rows.concat(parsePrensaItens(tc.items.map(i => ({ s:i.str, x:i.transform[4], y:i.transform[5] }))).rows);
+    }
+    if (!rows.length) { impMsg('Não encontrei linhas de produção neste PDF. Ele deve ter o mesmo formato da planilha da Prensa (Semana da OS, OS, Peças, Bobina, Início, Término).', true); return; }
+    IMP.arquivo = file.name;
+    IMP.rows = rows.map(r => {
+      const colab = impResolverColab(r.colaborador);
+      const aviso = r.aviso.slice();
+      if (r.colaborador && !colab) aviso.push(`colaborador "${r.colaborador}" não cadastrado`);
+      return { ...r, colab, aviso, sel: true, dup: false };
+    });
+    // data da produção: tenta ler do nome do arquivo (ex.: 11.11.2026)
+    const m = file.name.match(/(\d{2})[.\-_](\d{2})[.\-_](\d{4})/);
+    document.getElementById('imp-data').value = m ? `${m[3]}-${m[2]}-${m[1]}` : todayISO;
+    impMsg('');
+    impAtualizarDup();
+    impRender();
+  } catch (e) {
+    console.error(e);
+    impMsg('Erro ao ler o PDF: ' + (e.message || e), true);
+  }
+}
+
+function impNorm(s) { return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+function impResolverColab(nomePdf) {
+  const n = impNorm(nomePdf);
+  if (!n) return '';
+  const nomes = CONFIG.colaboradores.map(c => c.nome);
+  const exato = nomes.find(x => impNorm(x) === n);
+  if (exato) return exato;
+  const parecidos = nomes.filter(x => { const k = impNorm(x); return k.includes(n) || n.includes(k); });
+  return parecidos.length === 1 ? parecidos[0] : '';
+}
+
+function impChaveReg(data, os, qtd, ini, bobina) {
+  return [data, String(os||'').trim(), Number(qtd)||0, (ini||'').slice(0,5), String(bobina||'').trim()].join('|');
+}
+function impAtualizarDup() {
+  const data = document.getElementById('imp-data').value;
+  const existentes = new Set(G.prods.filter(r => r.setor === 'Prensa')
+    .map(r => impChaveReg(r.data, r.os_numero, r.qtd, r.hora_inicio, r.bobina)));
+  IMP.rows.forEach(r => {
+    r.dup = existentes.has(impChaveReg(data, r.os, r.qtd, r.ini, r.bobina));
+    if (r.dup) r.sel = false;
+  });
+}
+function impDataMudou() { impAtualizarDup(); impRender(); }
+
+function impRender() {
+  const box = document.getElementById('imp-preview');
+  box.style.display = '';
+  let turnoAnt = 'T1';
+  document.getElementById('imp-tbody').innerHTML = IMP.rows.map((r, i) => {
+    const t = turnoPorHora(r.ini) || turnoAnt; turnoAnt = t; r.turno = t;
+    const avisos = r.aviso.concat(r.dup ? ['já lançado'] : []);
+    const cor = r.dup ? 'var(--red)' : 'var(--yellow)';
+    return `<tr style="${r.dup ? 'opacity:.55' : ''}">
+      <td><input type="checkbox" ${r.sel ? 'checked' : ''} onchange="impEdit(${i},'sel',this.checked)"></td>
+      <td><select class="imp-in" style="width:130px" onchange="impEdit(${i},'colab',this.value)">${impOpcoesColab(r.colab)}</select></td>
+      <td class="mono">${r.semana.split('-').reverse().join('/')}</td>
+      <td><input class="imp-in" style="width:96px" value="${esc(r.os)}" onchange="impEdit(${i},'os',this.value)"></td>
+      <td><input class="imp-in" type="number" min="0" style="width:70px" value="${r.qtd}" onchange="impEdit(${i},'qtd',this.value)"></td>
+      <td><input class="imp-in" style="width:70px" value="${esc(r.bobina)}" onchange="impEdit(${i},'bobina',this.value)"></td>
+      <td><input class="imp-in" type="time" value="${r.ini}" onchange="impEdit(${i},'ini',this.value)"></td>
+      <td><input class="imp-in" type="time" value="${r.fim}" onchange="impEdit(${i},'fim',this.value)"></td>
+      <td class="mono">${fmtMin(calcDuracaoMin(r.ini, r.fim))}</td>
+      <td class="mono">${t}</td>
+      <td style="color:${cor};font-size:11px">${avisos.map(esc).join(' · ')}</td>
+    </tr>`;
+  }).join('');
+  impResumo();
+}
+function impOpcoesColab(sel) {
+  return '<option value="">(padrão)</option>' + CONFIG.colaboradores.map(c => `<option${c.nome===sel?' selected':''}>${esc(c.nome)}</option>`).join('');
+}
+function impEdit(i, campo, valor) {
+  const r = IMP.rows[i];
+  if (campo === 'sel') r.sel = !!valor;
+  else if (campo === 'qtd') r.qtd = parseInt(valor, 10) || 0;
+  else r[campo] = valor;
+  if (campo === 'os') r.reposicao = /^repos/i.test(valor);
+  if (['os','qtd','bobina','ini'].includes(campo)) { impAtualizarDup(); impRender(); } else impResumo();
+}
+function impSelTodos(v) { IMP.rows.forEach(r => { r.sel = v && !r.dup; }); impRender(); }
+function impResumo() {
+  const sel = IMP.rows.filter(r => r.sel);
+  const dups = IMP.rows.filter(r => r.dup).length;
+  document.getElementById('imp-resumo').innerHTML =
+    `<strong>${sel.length}</strong> de ${IMP.rows.length} linhas selecionadas · <strong>${sel.reduce((a,r)=>a+r.qtd,0)}</strong> peças` +
+    (dups ? ` · <span style="color:var(--red)">${dups} já lançada(s) — desmarcada(s)</span>` : '');
+}
+function impCancelar() {
+  IMP.rows = []; IMP.arquivo = '';
+  document.getElementById('imp-arquivo').value = '';
+  document.getElementById('imp-preview').style.display = 'none';
+  impMsg('');
+}
+
+async function sbInsertMany(table, rows) {
+  const saved = [];
+  for (let i = 0; i < rows.length; i += 100) {
+    const lote = rows.slice(i, i + 100);
+    const res = await fetch(`${SB_URL}/rest/v1/${table}`, { method:'POST', headers:{...SB_HEADERS,'Prefer':'return=representation'}, body: JSON.stringify(lote) });
+    if (!res.ok) { console.error('SB insertMany', table, await res.text()); return null; }
+    saved.push(...await res.json());
+  }
+  return saved;
+}
+
+async function importarPrensa() {
+  const data  = document.getElementById('imp-data').value;
+  const colab = document.getElementById('imp-colab').value;
+  const peca  = document.getElementById('imp-tipo-peca').value;
+  const linha = document.getElementById('imp-linha').value;
+  const ps    = parseFloat(document.getElementById('imp-papel').value) || 1.60;
+  const gerarMP = document.getElementById('imp-mp').checked;
+  if (!data)  { impMsg('Informe a data da produção.', true); return; }
+  if (!peca || !linha) { impMsg('Selecione o tipo de peça e a linha.', true); return; }
+  impAtualizarDup();
+  const sel = IMP.rows.filter(r => r.sel && !r.dup && r.qtd > 0);
+  if (!sel.length) { impMsg('Nenhuma linha válida selecionada para importar.', true); return; }
+  const semColab = sel.filter(r => !(r.colab || colab)).length;
+  if (semColab) { impMsg(`${semColab} linha(s) sem colaborador. Escolha o colaborador padrão acima ou informe na linha.`, true); return; }
+  impMsg('');
+
+  const tecNome = getTecidoDaLinha(linha, peca);
+  const linhaNome = `${linha} (${tecNome||'—'})`;
+  let turnoAnt = 'T1';
+  const prodRows = sel.map(r => {
+    const turno = turnoPorHora(r.ini) || turnoAnt; turnoAnt = turno;
+    return { data, turno, setor:'Prensa', colaborador:(r.colab || colab), tipo_peca:peca, linha, linha_nome:linhaNome,
+      qtd:r.qtd, defeitos:0, status:'OK', operacao:'',
+      os_numero:r.os, bobina:r.bobina || '', data_entrega_os:r.semana,
+      hora_inicio:r.ini || null, hora_termino:r.fim || null };
+  });
+
+  mostrarLoader(true);
+  const btn = document.getElementById('imp-btn'); btn.disabled = true;
+  const savedProd = await sbInsertMany('producao', prodRows);
+  if (!savedProd) {
+    mostrarLoader(false); btn.disabled = false;
+    impMsg('Erro ao salvar no Supabase. Confirme que o SQL v4 (colunas OS/bobina/horários) foi executado.', true);
+    return;
+  }
+  G.prods = savedProd.concat(G.prods);
+
+  if (gerarMP) {
+    const c = custoPorPeca(linha, peca, ps);
+    const mpRows = prodRows.map(p => {
+      const cte = c.tecido*p.qtd, cc = c.calandra*p.qtd;
+      return { data:p.data, turno:p.turno, tipo_peca:peca, linha, linha_nome:linhaNome, os:`AUTO-PRENSA · ${p.turno}`, qtd:p.qtd, kg_manual:0, preco_subli:ps,
+        custo_tecido:cte, custo_subli:0, custo_tinta:0, custo_calandra:cc, custo_total:cte+cc, custo_por_peca:(cte+cc)/p.qtd };
+    });
+    const savedMP = await sbInsertMany('materia_prima', mpRows);
+    if (savedMP) G.mps = savedMP.concat(G.mps);
+    else impMsg('Produção importada, mas houve erro ao gerar a matéria-prima automática.', true);
+  }
+  mostrarLoader(false); btn.disabled = false;
+  const total = prodRows.reduce((a,p)=>a+p.qtd,0);
+  renderAll();
+  impCancelar();
+  showToast(`${prodRows.length} lançamentos da Prensa importados (${total} peças)!`);
 }
 
 async function registrarMP() {
