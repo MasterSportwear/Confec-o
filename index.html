@@ -269,6 +269,34 @@
         <div class="info-box" style="margin:16px 0 0">💡 O leitor lê a coluna <strong>Colaborador</strong> do PDF (se o nome bater com o cadastro); quando a coluna estiver vazia ou o nome não for reconhecido, vale o <strong>colaborador padrão</strong> escolhido acima — e você pode trocar linha a linha na prévia. <strong>Tipo de peça e linha</strong> não vêm no PDF: o que você escolher acima vale para todas as linhas importadas. O <strong>turno</strong> é definido pelo horário de início (até 11:59 = T1, até 17:59 = T2, depois = T3). Linhas <strong>REPOSIÇÕES</strong> são importadas como produção da Prensa com a OS "REPOSIÇÃO". Linhas já lançadas (mesma data, OS, peças, início e bobina) vêm desmarcadas para não duplicar.</div>
       </div>
       <div class="form-panel">
+        <h3>Importar PDF da Impressão <span class="tag">IMPORTAÇÃO</span></h3>
+        <div class="form-grid form-grid-5">
+          <div class="field"><label>Arquivo PDF da Impressão</label><input type="file" id="ipr-arquivo" accept="application/pdf,.pdf" onchange="lerPdfImpressao(this)"></div>
+          <div class="field"><label>Ano das datas</label><input type="number" id="ipr-ano" min="2020" max="2100" onchange="if(IPR.itens.length) iprReprocessar()"></div>
+          <div class="field"><label>Colaborador padrão</label><select id="ipr-colab"></select></div>
+          <div class="field"><label>Tipo de Peça</label><select id="ipr-tipo-peca" onchange="onPecaChange('ipr')"></select></div>
+          <div class="field"><label>Linha</label><select id="ipr-linha"></select></div>
+        </div>
+        <div class="form-grid form-grid-5">
+          <div class="field"><label>Matéria-prima automática</label><label style="text-transform:none;font-weight:500;display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ipr-mp" checked style="width:auto"> gerar custo de MP (papel real + tinta)</label></div>
+        </div>
+        <div id="ipr-msg" style="display:none;font-size:12px;margin-bottom:12px"></div>
+        <div id="ipr-preview" style="display:none">
+          <div class="table-scroll" style="margin-bottom:12px"><table>
+            <thead><tr><th></th><th>Data produção</th><th>Colaborador</th><th>Semana OS</th><th>OS</th><th>Kit</th><th>Peças</th><th>Máq.</th><th>Papel (g)</th><th>Larg. (cm)</th><th>Bobina</th><th>Consumo (m)</th><th>Início</th><th>Término</th><th>Duração</th><th>Turno</th><th>Avisos</th></tr></thead>
+            <tbody id="ipr-tbody"></tbody>
+          </table></div>
+          <div id="ipr-resumo" style="font-size:12px;margin-bottom:14px;color:var(--label)"></div>
+          <div class="form-actions">
+            <button class="btn btn-ghost btn-sm" onclick="iprSelTodos(true)">Marcar todas</button>
+            <button class="btn btn-ghost btn-sm" onclick="iprSelTodos(false)">Desmarcar todas</button>
+            <button class="btn btn-ghost" onclick="iprCancelar()">Cancelar</button>
+            <button class="btn btn-primary" id="ipr-btn" onclick="importarImpressao()">Importar lançamentos</button>
+          </div>
+        </div>
+        <div class="info-box" style="margin:16px 0 0">💡 O leitor lê <strong>data da produção, semana da OS, OS, peças, máquina, papel (gramatura e largura), bobina, consumo em metros, início e término</strong> — e a coluna <strong>Colaborador</strong>, se você incluí-la na tabela. Linhas de <strong>KIT</strong> sem nº de peças vêm desmarcadas: preencha a quantidade para importar. O <strong>custo do papel</strong> usa o consumo real em metros × preço da gramatura (64g = R$1,60/m, 74g = R$2,00/m). Término menor que o início é tratado como dia seguinte e fica com aviso para você conferir. Linhas já lançadas (mesma data, OS, peças, início e bobina) vêm desmarcadas.</div>
+      </div>
+      <div class="form-panel">
         <h3>Registrar Produção <span class="tag">LANÇAMENTO</span></h3>
         <div class="form-grid form-grid-5">
           <div class="field"><label>Data</label><input type="date" id="prod-data"></div>
@@ -721,9 +749,14 @@ function fmtMin(mins) {
 }
 // Rótulo compacto de OS/Bobina/Tempo para a tabela de Volume de Produção (só Prensa)
 function calandraInfoLabel(r) {
-  if (r.setor !== 'Prensa') return '—';
+  if (r.setor !== 'Prensa' && r.setor !== 'Impressão') return '—';
   const partes = [];
   if (r.os_numero) partes.push('OS ' + esc(r.os_numero));
+  if (r.setor === 'Impressão') {
+    if (r.maquina) partes.push('Máq ' + esc(r.maquina));
+    if (r.papel_gramatura) partes.push(r.papel_gramatura + 'g' + (r.papel_largura ? '/' + r.papel_largura + 'cm' : ''));
+    if (r.consumo_papel) partes.push(String(parseFloat(r.consumo_papel)).replace('.', ',') + ' m');
+  }
   if (r.bobina) partes.push('Bobina ' + esc(r.bobina));
   const dur = calcDuracaoMin(r.hora_inicio, r.hora_termino);
   if (dur != null) partes.push(fmtMin(dur));
@@ -1176,11 +1209,12 @@ function popularSelects() {
   document.getElementById('prod-colab').innerHTML = colabOpts;
   document.getElementById('desp-colab').innerHTML = colabOpts;
   document.getElementById('imp-colab').innerHTML = colabOpts;
+  document.getElementById('ipr-colab').innerHTML = colabOpts;
   document.getElementById('filter-colab').innerHTML = '<option value="">Todos os profissionais</option>' + CONFIG.colaboradores.map(c=>`<option>${esc(c.nome)}</option>`).join('');
   // Peças
   const pecaOpts = CONFIG.pecas.map(p=>`<option>${esc(p.nome)}</option>`).join('');
-  ['prod-tipo-peca','mp-tipo-peca','desp-tipo-peca','imp-tipo-peca'].forEach(id => document.getElementById(id).innerHTML = pecaOpts);
-  onPecaChange('prod'); onPecaChange('mp'); onPecaChange('desp'); onPecaChange('imp');
+  ['prod-tipo-peca','mp-tipo-peca','desp-tipo-peca','imp-tipo-peca','ipr-tipo-peca'].forEach(id => document.getElementById(id).innerHTML = pecaOpts);
+  onPecaChange('prod'); onPecaChange('mp'); onPecaChange('desp'); onPecaChange('imp'); onPecaChange('ipr');
 }
 
 function onPecaChange(prefix) {
@@ -1296,6 +1330,8 @@ async function registrarProducao() {
   const status = taxa === 0 ? 'OK' : taxa < 0.05 ? 'Atenção' : 'Crítico';
   const row = { data, turno, setor, colaborador:colab, tipo_peca:peca, linha, linha_nome:linhaNome, qtd, defeitos:def, status, operacao,
     os_numero:osNumero, bobina, data_entrega_os:dataEntrega, hora_inicio:horaInicio, hora_termino:horaTermino };
+  // Fora da Prensa o formulário não tem esses campos: não os envia, para não apagar o que veio do PDF (Impressão)
+  if (setor !== 'Prensa') { ['os_numero','bobina','data_entrega_os','hora_inicio','hora_termino'].forEach(k => delete row[k]); }
 
   mostrarLoader(true);
 
@@ -1603,6 +1639,309 @@ async function importarPrensa() {
   renderAll();
   impCancelar();
   showToast(`${prodRows.length} lançamentos da Prensa importados (${total} peças)!`);
+}
+
+
+// ============================================================
+// IMPORTADOR DE PDF — IMPRESSÃO
+// ============================================================
+const IMPR_COLUNAS = [
+  ['seq',      /^QUANTIDADE/i],
+  ['data',     /^DATA\s+DA/i],
+  ['semana',   /^SEMANA/i],
+  ['os',       /^ORDEM\s+DE\s+SERVI/i],
+  ['pecas',    /PE[ÇC]AS/i],
+  ['maquina',  /^M[ÁA]QUINA/i],
+  ['gram',     /^N[º°o]\.?\s*DO\s*PAPEL/i],
+  ['larg',     /^LARG/i],
+  ['bobina',   /BOBINA/i],
+  ['consumo',  /^CONSUMO/i],
+  ['inicio',   /^IN[ÍI]CIO/i],
+  ['termino',  /^T[ÉE]RMINO/i],
+  ['colab',    /COLABORADOR|OPERADOR|IMPRESSOR|RESPONS[ÁA]VEL/i]
+];
+const PAPEL_PRECO = { 64: 1.60, 74: 2.00 }; // R$ por metro linear, por gramatura
+
+function iprData(dm, ano) {
+  const m = String(dm||'').match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (!m) return '';
+  let y = m[3] ? (m[3].length === 2 ? 2000 + parseInt(m[3],10) : parseInt(m[3],10)) : ano;
+  return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+}
+function iprSemana(dm, dataProd, ano) {
+  const m = String(dm||'').match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (!m) return '';
+  if (m[3]) return iprData(dm, ano);
+  let y = ano;
+  const mp = parseInt((dataProd||'').slice(5,7), 10);
+  const ms = parseInt(m[2], 10);
+  if (mp && ms < mp - 6) y = ano + 1;        // ex.: produção em dez, semana em jan
+  else if (mp && ms > mp + 6) y = ano - 1;   // ex.: produção em jan, semana em dez
+  return `${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+}
+
+// itens: [{s, x, y}] de UMA página. Retorna {rows, erro}
+function parseImpressaoItens(itens, ano) {
+  const its = itens.filter(i => i.s && i.s.trim()).map(i => ({ s:i.s.trim(), x:i.x, y:i.y }));
+  // 1) acha o cabeçalho (posição de cada coluna)
+  const achados = [];
+  IMPR_COLUNAS.forEach(([chave, re]) => {
+    const cand = its.filter(i => re.test(i.s) && !/^\d/.test(i.s));
+    if (cand.length) achados.push({ chave, x: cand.sort((a,b)=>b.y-a.y)[0].x });
+  });
+  achados.sort((a,b)=>a.x-b.x);
+  const chaves = achados.map(a=>a.chave);
+  const obrig = ['data','os','pecas','inicio','termino'];
+  const falta = obrig.filter(k => !chaves.includes(k));
+  if (falta.length) return { rows:[], erro:'Cabeçalho não reconhecido (faltam: ' + falta.join(', ') + ').' };
+  const limites = achados.map((a,i) => i === achados.length-1 ? Infinity : (a.x + achados[i+1].x)/2);
+  const colDe = x => achados[limites.findIndex(l => x < l)].chave;
+
+  // 2) linhas de dados = as que têm data (dd/mm) na coluna "data"
+  const ehData = s => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(s);
+  const datas = its.filter(i => colDe(i.x) === 'data' && ehData(i.s));
+  const rows = [];
+  datas.sort((a,b)=>b.y-a.y).forEach(d => {
+    const cel = {};
+    its.filter(i => Math.abs(i.y - d.y) < 3).sort((a,b)=>a.x-b.x).forEach(i => {
+      const k = colDe(i.x); cel[k] = cel[k] ? cel[k] + ' ' + i.s : i.s;
+    });
+    const aviso = [];
+    const dataISO = iprData(cel.data, ano);
+
+    // peças (pode vir com KIT: "KIT 1 7" ou só "KIT 2")
+    let kit = '', qtd = 0;
+    const pc = (cel.pecas || '').trim();
+    const mk = pc.match(/^(KIT\s*\d+)(?:\s+(\d+))?$/i);
+    if (mk) { kit = mk[1].toUpperCase().replace(/\s+/,' '); qtd = mk[2] ? parseInt(mk[2],10) : 0; }
+    else if (/^\d+$/.test(pc)) qtd = parseInt(pc,10);
+    if (!qtd) aviso.push('sem nº de peças — preencher');
+
+    // consumo de papel
+    let consumo = 0;
+    if (cel.consumo) {
+      let c = cel.consumo.replace(',', '.');
+      if (/^\d+:\d+$/.test(c)) { c = c.replace(':','.'); aviso.push(`consumo corrigido (${cel.consumo} → ${c})`); }
+      consumo = parseFloat(c) || 0;
+    }
+    if (qtd && consumo) {
+      const mpp = consumo / qtd;
+      if (mpp > 2.5 || mpp < 0.4) aviso.push(`consumo atípico (${mpp.toFixed(2).replace('.',',')} m/peça)`);
+    }
+    // horários
+    const tm = s => { const m = String(s||'').match(/(\d{1,2})\s*:+\s*(\d{2})/); return m ? m[1].padStart(2,'0') + ':' + m[2] : ''; };
+    const ini = tm(cel.inicio), fim = tm(cel.termino);
+    const dia = String(cel.termino||'').match(/DIA\s+(\d{1,2})\/(\d{1,2})/i);
+    const diaFim = dia ? iprData(dia[1] + '/' + dia[2], ano) : '';
+    if (/:{2,}/.test((cel.inicio||'') + (cel.termino||''))) aviso.push('horário corrigido');
+    if (!ini || !fim) aviso.push('sem horário');
+    else if (diaFim && diaFim !== dataISO) aviso.push('término em ' + diaFim.split('-').reverse().slice(0,2).join('/'));
+    else if (fim < ini) aviso.push('término no dia seguinte — confira');
+
+    const gram = parseInt(cel.gram, 10) || null;
+    if (gram && !PAPEL_PRECO[gram]) aviso.push(`papel ${gram}g sem preço cadastrado`);
+    const os = (cel.os || '').trim();
+    if (!os) aviso.push('sem OS');
+    rows.push({
+      seq: cel.seq || '', data: dataISO, dataDM: cel.data,
+      semanaDM: cel.semana || '', semana: iprSemana(cel.semana, dataISO, ano),
+      os, kit, qtd, maquina: (cel.maquina || '').trim(), gram, larg: parseInt(cel.larg, 10) || null,
+      bobina: (cel.bobina || '').trim(), consumo, ini, fim, diaFim,
+      colaborador: (cel.colab || '').trim(), aviso
+    });
+  });
+  return { rows, erro: rows.length ? '' : 'Nenhuma linha de produção encontrada.' };
+}
+
+// ---- Importador da Impressão: interface e gravação ----
+const IPR = { rows: [], itens: [], arquivo: '' };
+
+function iprMsg(txt, erro) {
+  const el = document.getElementById('ipr-msg');
+  el.style.display = txt ? '' : 'none';
+  el.style.color = erro ? 'var(--red)' : 'var(--label)';
+  el.textContent = txt || '';
+}
+function iprAno() { return parseInt(document.getElementById('ipr-ano').value, 10) || new Date().getFullYear(); }
+
+async function lerPdfImpressao(input) {
+  const file = input.files && input.files[0];
+  if (!file) return;
+  iprMsg('Lendo o PDF…');
+  document.getElementById('ipr-preview').style.display = 'none';
+  try {
+    const lib = await carregarPdfJs();
+    const doc = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    IPR.itens = [];
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      IPR.itens.push(tc.items.map(i => ({ s:i.str, x:i.transform[4], y:i.transform[5] })));
+    }
+    IPR.arquivo = file.name;
+    const my = file.name.match(/(20\d\d)/);
+    document.getElementById('ipr-ano').value = my ? my[1] : new Date().getFullYear();
+    iprReprocessar();
+  } catch (e) {
+    console.error(e);
+    iprMsg('Erro ao ler o PDF: ' + (e.message || e), true);
+  }
+}
+
+function iprReprocessar() {
+  let rows = [], erro = '';
+  IPR.itens.forEach(pg => {
+    const r = parseImpressaoItens(pg, iprAno());
+    rows = rows.concat(r.rows);
+    if (r.erro && !rows.length) erro = r.erro;
+  });
+  if (!rows.length) { iprMsg((erro || 'Nenhuma linha encontrada.') + ' O PDF deve ter o formato da planilha da Impressão.', true); return; }
+  IPR.rows = rows.map(r => {
+    const colab = impResolverColab(r.colaborador);
+    const aviso = r.aviso.slice();
+    if (r.colaborador && !colab) aviso.push(`colaborador "${r.colaborador}" não cadastrado`);
+    return { ...r, colab, aviso, sel: r.qtd > 0, dup: false };
+  });
+  iprMsg('');
+  iprAtualizarDup();
+  iprRender();
+}
+
+function iprAtualizarDup() {
+  const existentes = new Set(G.prods.filter(r => r.setor === 'Impressão')
+    .map(r => impChaveReg(r.data, r.os_numero, r.qtd, r.hora_inicio, r.bobina)));
+  IPR.rows.forEach(r => {
+    r.dup = existentes.has(impChaveReg(r.data, iprOsCompleta(r), r.qtd, r.ini, r.bobina));
+    if (r.dup) r.sel = false;
+  });
+}
+function iprOsCompleta(r) { return r.os + (r.kit ? ' ' + r.kit : ''); }
+function iprDur(r) {
+  const base = calcDuracaoMin(r.ini, r.fim);
+  if (base == null) return null;
+  if (r.diaFim && r.data && r.diaFim > r.data) {
+    const dias = Math.round((new Date(r.diaFim) - new Date(r.data)) / 86400000);
+    const [h1,m1] = r.ini.split(':').map(Number), [h2,m2] = r.fim.split(':').map(Number);
+    return dias * 1440 + (h2*60+m2) - (h1*60+m1);
+  }
+  return base;
+}
+function iprPrecoPapel(g) { return PAPEL_PRECO[g] || 1.60; }
+
+function iprRender() {
+  document.getElementById('ipr-preview').style.display = '';
+  let turnoAnt = 'T1';
+  document.getElementById('ipr-tbody').innerHTML = IPR.rows.map((r, i) => {
+    const t = turnoPorHora(r.ini) || turnoAnt; turnoAnt = t; r.turno = t;
+    const avisos = r.aviso.concat(r.dup ? ['já lançado'] : []);
+    const cor = r.dup ? 'var(--red)' : 'var(--yellow)';
+    const inp = (campo, val, w, tipo) => `<input class="imp-in" ${tipo ? `type="${tipo}"` : ''} style="width:${w}px" value="${esc(String(val ?? ''))}" onchange="iprEdit(${i},'${campo}',this.value)">`;
+    return `<tr style="${r.dup ? 'opacity:.55' : ''}">
+      <td><input type="checkbox" ${r.sel ? 'checked' : ''} onchange="iprEdit(${i},'sel',this.checked)"></td>
+      <td>${inp('data', r.data, 128, 'date')}</td>
+      <td><select class="imp-in" style="width:120px" onchange="iprEdit(${i},'colab',this.value)">${impOpcoesColab(r.colab)}</select></td>
+      <td class="mono">${r.semana ? r.semana.split('-').reverse().slice(0,2).join('/') : '—'}</td>
+      <td>${inp('os', r.os, 70)}</td>
+      <td>${inp('kit', r.kit, 60)}</td>
+      <td>${inp('qtd', r.qtd, 68, 'number')}</td>
+      <td>${inp('maquina', r.maquina, 56)}</td>
+      <td>${inp('gram', r.gram, 68, 'number')}</td>
+      <td>${inp('larg', r.larg, 72, 'number')}</td>
+      <td>${inp('bobina', r.bobina, 60)}</td>
+      <td>${inp('consumo', r.consumo, 84, 'number')}</td>
+      <td><input class="imp-in" type="time" value="${r.ini}" onchange="iprEdit(${i},'ini',this.value)"></td>
+      <td><input class="imp-in" type="time" value="${r.fim}" onchange="iprEdit(${i},'fim',this.value)"></td>
+      <td class="mono">${fmtMin(iprDur(r))}</td>
+      <td class="mono">${t}</td>
+      <td style="color:${cor};font-size:11px;min-width:180px">${avisos.map(esc).join(' · ')}</td>
+    </tr>`;
+  }).join('');
+  iprResumo();
+}
+function iprEdit(i, campo, valor) {
+  const r = IPR.rows[i];
+  if (campo === 'sel') r.sel = !!valor;
+  else if (['qtd','gram','larg'].includes(campo)) r[campo] = parseInt(valor, 10) || (campo === 'qtd' ? 0 : null);
+  else if (campo === 'consumo') r.consumo = parseFloat(valor) || 0;
+  else r[campo] = valor;
+  if (campo === 'data') r.diaFim = r.diaFim; // mantém
+  if (['data','os','kit','qtd','bobina','ini'].includes(campo)) { iprAtualizarDup(); iprRender(); } else iprResumo();
+}
+function iprSelTodos(v) { IPR.rows.forEach(r => { r.sel = v && !r.dup && r.qtd > 0; }); iprRender(); }
+function iprResumo() {
+  const sel = IPR.rows.filter(r => r.sel);
+  const dups = IPR.rows.filter(r => r.dup).length;
+  const semQtd = IPR.rows.filter(r => !r.qtd).length;
+  document.getElementById('ipr-resumo').innerHTML =
+    `<strong>${sel.length}</strong> de ${IPR.rows.length} linhas selecionadas · <strong>${sel.reduce((a,r)=>a+r.qtd,0)}</strong> peças · <strong>${sel.reduce((a,r)=>a+r.consumo,0).toFixed(1).replace('.',',')}</strong> m de papel` +
+    (dups ? ` · <span style="color:var(--red)">${dups} já lançada(s)</span>` : '') +
+    (semQtd ? ` · <span style="color:var(--yellow)">${semQtd} sem nº de peças (preencha para importar)</span>` : '');
+}
+function iprCancelar() {
+  IPR.rows = []; IPR.itens = []; IPR.arquivo = '';
+  document.getElementById('ipr-arquivo').value = '';
+  document.getElementById('ipr-preview').style.display = 'none';
+  iprMsg('');
+}
+
+async function importarImpressao() {
+  const colab = document.getElementById('ipr-colab').value;
+  const peca  = document.getElementById('ipr-tipo-peca').value;
+  const linha = document.getElementById('ipr-linha').value;
+  const gerarMP = document.getElementById('ipr-mp').checked;
+  if (!peca || !linha) { iprMsg('Selecione o tipo de peça e a linha.', true); return; }
+  iprAtualizarDup();
+  const sel = IPR.rows.filter(r => r.sel && !r.dup);
+  if (!sel.length) { iprMsg('Nenhuma linha selecionada para importar.', true); return; }
+  const semQtd = sel.filter(r => !(r.qtd > 0)).length;
+  if (semQtd) { iprMsg(`${semQtd} linha(s) selecionada(s) sem nº de peças. Preencha ou desmarque.`, true); return; }
+  const semData = sel.filter(r => !r.data).length;
+  if (semData) { iprMsg(`${semData} linha(s) sem data da produção.`, true); return; }
+  const semColab = sel.filter(r => !(r.colab || colab)).length;
+  if (semColab) { iprMsg(`${semColab} linha(s) sem colaborador. Escolha o colaborador padrão acima ou informe na linha.`, true); return; }
+  iprMsg('');
+
+  const tecNome = getTecidoDaLinha(linha, peca);
+  const linhaNome = `${linha} (${tecNome||'—'})`;
+  let turnoAnt = 'T1';
+  const prodRows = sel.map(r => {
+    const turno = turnoPorHora(r.ini) || turnoAnt; turnoAnt = turno;
+    return { data:r.data, turno, setor:'Impressão', colaborador:(r.colab || colab), tipo_peca:peca, linha, linha_nome:linhaNome,
+      qtd:r.qtd, defeitos:0, status:'OK', operacao:'',
+      os_numero:iprOsCompleta(r), bobina:r.bobina || '', data_entrega_os:r.semana || null,
+      hora_inicio:r.ini || null, hora_termino:r.fim || null,
+      maquina:r.maquina || '', papel_gramatura:r.gram || null, papel_largura:r.larg || null, consumo_papel:r.consumo || null };
+  });
+
+  mostrarLoader(true);
+  const btn = document.getElementById('ipr-btn'); btn.disabled = true;
+  const savedProd = await sbInsertMany('producao', prodRows);
+  if (!savedProd) {
+    mostrarLoader(false); btn.disabled = false;
+    iprMsg('Erro ao salvar no Supabase. Confirme que o SQL v4 e o SQL v5 (máquina, papel e consumo) foram executados.', true);
+    return;
+  }
+  G.prods = savedProd.concat(G.prods);
+
+  if (gerarMP) {
+    const mpRows = prodRows.map(p => {
+      const ps = iprPrecoPapel(p.papel_gramatura);
+      const c = custoPorPeca(linha, peca, ps);
+      // papel: consumo REAL em metros (da planilha) × preço da gramatura; sem consumo, usa a estimativa por peça
+      const cs = p.consumo_papel ? p.consumo_papel * ps : c.papel * p.qtd;
+      const ct = c.tinta * p.qtd;
+      return { data:p.data, turno:p.turno, tipo_peca:peca, linha, linha_nome:linhaNome, os:`AUTO-IMP · ${p.turno}`, qtd:p.qtd, kg_manual:0, preco_subli:ps,
+        custo_tecido:0, custo_subli:cs, custo_tinta:ct, custo_calandra:0, custo_total:cs+ct, custo_por_peca:(cs+ct)/p.qtd };
+    });
+    const savedMP = await sbInsertMany('materia_prima', mpRows);
+    if (savedMP) G.mps = savedMP.concat(G.mps);
+    else iprMsg('Produção importada, mas houve erro ao gerar a matéria-prima automática.', true);
+  }
+  mostrarLoader(false); btn.disabled = false;
+  const total = prodRows.reduce((a,p)=>a+p.qtd,0);
+  renderAll();
+  iprCancelar();
+  showToast(`${prodRows.length} lançamentos da Impressão importados (${total} peças)!`);
 }
 
 async function registrarMP() {
